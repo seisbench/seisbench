@@ -54,6 +54,7 @@ from .mlsubdas import MLSubDAS
 from .neic import MLAAPDE, NEIC
 from .obs import OBS
 from .obst2024 import OBST2024
+from .overlap import find_overlapping_windows
 from .pisdl import PiSDL
 from .pnw import (
     PNW,
@@ -144,4 +145,5 @@ __all__ = [
     "VCSEIS",
     "BohemiaSaxony",
     "DatasetInspection",
+    "find_overlapping_windows",
 ]
