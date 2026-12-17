@@ -922,7 +922,7 @@ class STFTDenoiserLabeller:
             component_idx = metadata["trace_component_order"].index(self.component)
             metadata["trace_component_order"] = self.component
         else:
-            component_idx = np.random.randint(0, len(self.component) - 1)
+            component_idx = np.random.randint(0, len(self.component))
             metadata["trace_component_order"] = self.component[component_idx]
 
         # Select component from x and modify metadata
@@ -961,8 +961,8 @@ class STFTDenoiserLabeller:
             )
             raise ValueError(msg)
 
-        if n.shape[-1] < x.shape[-1]:
-            spoint = np.random.randint(low=0, high=len(n) - len(x))
+        if n.shape[-1] > x.shape[-1]:
+            spoint = np.random.randint(low=0, high=len(n) - len(x) + 1)
         else:
             spoint = 0
         n = n[spoint : spoint + len(x)]
