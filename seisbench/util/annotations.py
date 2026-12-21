@@ -242,13 +242,11 @@ class Pick:
         """
         Compares start time, end time and trace id in this order.
         """
-        if self.start_time < other.start_time:
-            return True
-        if self.end_time < other.end_time:
-            return True
-        if self.trace_id < other.trace_id:
-            return True
-        return False
+        return (self.start_time, self.end_time, self.trace_id) < (
+            other.start_time,
+            other.end_time,
+            other.trace_id,
+        )
 
     def __str__(self):
         parts = [self.trace_id]
@@ -291,13 +289,11 @@ class Detection:
         """
         Compares start time, end time and trace id in this order.
         """
-        if self.start_time < other.start_time:
-            return True
-        if self.end_time < other.end_time:
-            return True
-        if self.trace_id < other.trace_id:
-            return True
-        return False
+        return (self.start_time, self.end_time, self.trace_id) < (
+            other.start_time,
+            other.end_time,
+            other.trace_id,
+        )
 
     def __str__(self):
         parts = [self.trace_id, str(self.start_time), str(self.end_time)]
