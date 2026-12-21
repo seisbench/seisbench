@@ -675,6 +675,26 @@ def test_bucketer_type(tmp_path: Path):
     writer.bucket_size = 1024
 
 
+def test_writer_without_bucketer(tmp_path: Path):
+    waveforms = [np.random.rand(3, 10 + i) for i in range(3)]
+
+    with sbd.WaveformDataWriter(
+        tmp_path / "metadata.csv", tmp_path / "waveforms.hdf5"
+    ) as writer:
+        writer.data_format = {
+            "dimension_order": "CW",
+            "component_order": "ZNE",
+            "sampling_rate": 100,
+        }
+        writer.bucketer = None
+        for i, waveform in enumerate(waveforms):
+            writer.add_trace({"trace_name": f"trace{i}", "split": "train"}, waveform)
+
+    dataset = sbd.WaveformDataset(tmp_path, cache=None)
+    for i, waveform in enumerate(waveforms):
+        assert np.array_equal(dataset.get_waveforms(i), waveform)
+
+
 def test_geometric_bucketer():
     # Split is false
     bucketer = sbd.GeometricBucketer(
