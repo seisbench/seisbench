@@ -976,6 +976,10 @@ def test_standard_labeller_low_high():
     labeller(state_dict)
     assert (state_dict["y"][0][:, 0] == [0, 1, 1, 0, 0]).all()
 
+    labeller.low = 0  # Same as None
+    labeller(state_dict)
+    assert (state_dict["y"][0][:, 0] == [0, 1, 1, 0, 0]).all()
+
     labeller.low = 400
     labeller(state_dict)
     assert (state_dict["y"][0][:, 0] == [1, 1, 1, 0, 0]).all()
