@@ -2648,19 +2648,24 @@ class WaveformModel(SeisBenchModel, ABC):
 
         sampling_rate = traces[0].stats.sampling_rate
         t_start = min(trace.stats.starttime for trace in traces)
-        t_end = max(trace.stats.endtime for trace in traces)
+        offsets = [
+            int(round((trace.stats.starttime - t_start) * sampling_rate))
+            for trace in traces
+        ]
 
         n_stations = len(stations)
         n_components = len(comp_order)
-        n_samples = int((t_end - t_start) * sampling_rate) + 2  # avoid fractional error
+        # Derived from the rounded offsets, so that no trace is cut off
+        n_samples = max(
+            offset + max(trace.stats.npts, 1) for offset, trace in zip(offsets, traces)
+        )
 
         # float32 matches the model input dtype, avoiding a float64 copy of the
         # whole stream and a second cast for every batch in _predict_windows
         data = np.zeros((n_stations, n_components, n_samples), dtype=np.float32)
 
         t_offsets = []
-        for trace in traces:
-            offset = int((trace.stats.starttime - t_start) * sampling_rate)
+        for offset, trace in zip(offsets, traces):
             if trace.id[-1] not in comp_dict:
                 continue
             comp_idx = comp_dict[trace.id[-1]]
@@ -2671,7 +2676,6 @@ class WaveformModel(SeisBenchModel, ABC):
 
         t_start += np.mean(t_offsets)
 
-        data = data[:, :, :-1]  # Remove fractional error +1
         if grouping == "channel":
             data = data[0, 0]  # Remove station and channel dimension
         elif grouping == "instrument":

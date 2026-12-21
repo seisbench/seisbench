@@ -381,6 +381,85 @@ def test_flexible_horizontal_components(caplog):
     assert "This might lead to undefined behavior." not in caplog.text
 
 
+@pytest.mark.parametrize("offset", [29, 57])
+def test_stream_to_array_component_offset(offset):
+    # offset / 100 * 100 is slightly below offset in floating point arithmetic.
+    # Each sample holds its index on a common clock.
+    stream = obspy.Stream(
+        [
+            obspy.Trace(
+                np.arange(start, 1000, dtype=float),
+                {
+                    "station": "TEST",
+                    "channel": f"HH{component}",
+                    "sampling_rate": 100,
+                    "starttime": UTCDateTime(0) + start / 100,
+                },
+            )
+            for component, start in (("Z", 0), ("N", offset), ("E", 0))
+        ]
+    )
+    dummy = DummyWaveformModel(component_order="ZNE")
+
+    grouped = dummy.stream_to_array(stream, {})
+    assert (grouped.data[1, offset:1000] == np.arange(offset, 1000)).all()
+
+    _, data, _ = sbu.stream_to_array(stream, "ZNE")
+    expected = np.zeros(1000)
+    expected[offset:] = np.arange(offset, 1000)
+    assert data.shape == (3, 1000)
+    assert np.allclose(data[1], expected - expected.mean())
+
+
+def test_stream_to_array_length():
+    # 29 / 100 * 100 is slightly below 29 in floating point arithmetic
+    trace = obspy.Trace(np.ones(30), {"channel": "HHZ", "sampling_rate": 100})
+
+    _, data, _ = sbu.stream_to_array(obspy.Stream([trace]), "Z")
+
+    assert data.shape == (1, 30)
+
+    dummy = DummyWaveformModel(component_order="Z")
+    assert dummy.stream_to_array(obspy.Stream([trace]), {}).data.shape == (1, 30)
+
+
+@pytest.mark.parametrize("offset", [0.5, 1.5, 2.5, 4.5])
+@pytest.mark.parametrize("npts", [10, 11])
+def test_stream_to_array_half_sample_offset(offset, npts):
+    stream = obspy.Stream(
+        [
+            obspy.Trace(
+                np.arange(1.0, npts + 1),
+                {
+                    "channel": f"HH{component}",
+                    "sampling_rate": 100,
+                    "starttime": UTCDateTime(0) + start / 100,
+                },
+            )
+            for component, start in (("Z", 0), ("N", offset))
+        ]
+    )
+
+    _, data, _ = sbu.stream_to_array(stream, "ZN")
+
+    first = round(offset / 100 * 100)
+    expected = np.zeros(first + npts)
+    expected[first:] = np.arange(1, npts + 1)
+    assert np.allclose(data[1], expected - expected.mean())
+
+    dummy = DummyWaveformModel(component_order="ZN")
+    assert np.array_equal(dummy.stream_to_array(stream, {}).data[1], expected)
+
+
+def test_stream_to_array_empty_trace():
+    stream = obspy.Stream([obspy.Trace(np.ones(0), {"channel": "HHZ"})])
+
+    _, data, completeness = sbu.stream_to_array(stream, "Z")
+
+    assert data.shape == (1, 1)
+    assert completeness == 0
+
+
 def test_group_stream_by_instrument():
     # The first 4 should be grouped together, the last 2 should each be separate
     stream = obspy.Stream(

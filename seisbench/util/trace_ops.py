@@ -40,10 +40,14 @@ def stream_to_array(stream, component_order):
     :rtype: UTCDateTime, np.ndarray, float
     """
     starttime = min(trace.stats.starttime for trace in stream)
-    endtime = max(trace.stats.endtime for trace in stream)
     sampling_rate = stream[0].stats.sampling_rate
 
-    samples = int((endtime - starttime) * sampling_rate) + 1
+    # Derived from the rounded start samples, so that no trace is cut off
+    samples = max(
+        int(round((trace.stats.starttime - starttime) * sampling_rate))
+        + max(trace.stats.npts, 1)
+        for trace in stream
+    )
 
     completeness = 0.0
     data = np.zeros((len(component_order), samples), dtype="float64")
@@ -59,7 +63,9 @@ def stream_to_array(stream, component_order):
 
         c_completeness = 0.0
         for trace in c_stream:
-            start_sample = int((trace.stats.starttime - starttime) * sampling_rate)
+            start_sample = int(
+                round((trace.stats.starttime - starttime) * sampling_rate)
+            )
             tr_length = min(len(trace.data), samples - start_sample)
             data[c_idx, start_sample : start_sample + tr_length] = trace.data[
                 :tr_length
