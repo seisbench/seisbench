@@ -539,7 +539,7 @@ class AlignGroupsOnKey:
 
         output = np.take_along_axis(output, ind, axis)
 
-        first_complete_sample = np.argmax(completeness_over_time > self.completeness)
+        first_complete_sample = np.argmax(mask)
         for i in range(output.shape[0]):
             self._shift_metadata_keys(i, metadata, -first_complete_sample)
 
