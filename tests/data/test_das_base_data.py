@@ -260,3 +260,10 @@ def test_multi_data_dataset_filter():
         data.get_sample(3, record_virtual=False)[1]
         == data_b.get_sample(1, record_virtual=False)[1]
     ).all()
+
+
+def test_file_format_properties():
+    data = sbd.RandomDASDataset()
+
+    assert data.file_format == "seisbench-das"
+    assert data.format_version == "1.0"

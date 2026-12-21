@@ -1604,3 +1604,10 @@ def test_abstract_benchmark_dataset_download_logic(tmp_path):
             for file in ["abc", "def", "ghi"]:
                 for chunk in ["1", "2", "3"]:
                     assert (unchunked.path / f"{file}_{chunk}.csv").is_file()
+
+
+def test_file_format_properties():
+    data = sbd.DummyDataset()
+
+    assert data.file_format == "seisbench-waveform"
+    assert data.format_version == "1.0"
