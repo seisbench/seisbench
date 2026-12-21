@@ -79,6 +79,8 @@ method. For a more in-depth explanation, see the :ref:`examples`.
 +--------------------------------------------------------------+-------------------------------------------+
 | :py:class:`~seisbench.models.obstransformer.OBSTransformer`  | Earthquake Detection/Phase Picking        |
 +--------------------------------------------------------------+-------------------------------------------+
+| :py:class:`~seisbench.models.phasehunter.PhaseHunter`        | Phase Picking                             |
++--------------------------------------------------------------+-------------------------------------------+
 | :py:class:`~seisbench.models.phasenet.PhaseNet`              | Phase Picking                             |
 +--------------------------------------------------------------+-------------------------------------------+
 | :py:class:`~seisbench.models.phasenet.PhaseNetLight`         | Phase Picking                             |

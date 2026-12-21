@@ -126,6 +126,14 @@ OBSTransformer
     :undoc-members:
     :show-inheritance:
 
+PhaseHunter
+-----------------------------------
+
+.. autoclass:: seisbench.models.phasehunter.PhaseHunter
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
 PhaseNet
 -----------------------------------
 
