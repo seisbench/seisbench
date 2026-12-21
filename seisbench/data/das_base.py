@@ -31,6 +31,8 @@ class DASDataset:
         self._metadata = self._load_metadata()
         self._data_pointers = {}
 
+        self._load_file_format()
+
     @property
     def chunks(self) -> list[str]:
         return self._chunks
@@ -46,6 +48,14 @@ class DASDataset:
     @property
     def metadata(self) -> pd.DataFrame:
         return self._metadata
+
+    @property
+    def file_format(self) -> str:
+        return self._file_format
+
+    @property
+    def format_version(self) -> str:
+        return self._format_version
 
     def __len__(self) -> int:
         return len(self._metadata)
@@ -78,6 +88,28 @@ class DASDataset:
         metadata = pd.concat(metadata)
         metadata.reset_index(drop=True, inplace=True)
         return metadata
+
+    def _load_file_format(self) -> None:
+        file_formats = []
+        format_versions = []
+        for chunk in self.chunks:
+            data_path = self.DATA_FILE.replace("$CHUNK", chunk)
+            with h5py.File(self.path / data_path, "r") as f:
+                # If not defined, assume the only version that did not use these keys
+                file_formats.append(f.attrs.get("file_format", "seisbench-das"))
+                format_versions.append(f.attrs.get("format_version", "1.0"))
+
+        file_formats = list(set(file_formats))
+        format_versions = list(set(format_versions))
+
+        if len(file_formats) != 1:
+            raise ValueError("Inconsistent file formats between chunks.")
+
+        if len(format_versions) != 1:
+            raise ValueError("Inconsistent file format versions between chunks.")
+
+        self._file_format = file_formats[0]
+        self._format_version = format_versions[0]
 
     @staticmethod
     def available_chunks(path: Path) -> list[str]:
@@ -385,6 +417,9 @@ class DASDataWriter:
                    Otherwise, only raise a warning.
     """
 
+    FILE_FORMAT = "seisbench-das"
+    FORMAT_VERSION = "1.0"
+
     def __init__(
         self,
         path: Path | str,
@@ -405,6 +440,8 @@ class DASDataWriter:
 
         self._metadata = []
         self._data_file = h5py.File(self.data_path, "w")
+        self._data_file.attrs["file_format"] = self.FILE_FORMAT
+        self._data_file.attrs["format_version"] = self.FORMAT_VERSION
         self._data_group = self._data_file.create_group("records")
         self._record_count = 0
 

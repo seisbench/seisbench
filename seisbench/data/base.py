@@ -449,6 +449,14 @@ class WaveformDataset:
 
         return sorted(chunks)
 
+    @property
+    def file_format(self) -> str:
+        return self._file_format
+
+    @property
+    def format_version(self) -> str:
+        return self._format_version
+
     def _rebuild_metadata_cache(self):
         if self.metadata_cache:
             self._metadata_lookup = list(
@@ -650,8 +658,15 @@ class WaveformDataset:
         """
 
         data_format = None
+        file_format = None
+        format_version = None
+
         for waveform_file in self._chunks_with_paths()[2]:
             with h5py.File(waveform_file, "r") as f_wave:
+                # If not defined, assume the only version that did not use these keys
+                tmp_file_format = f_wave.attrs.get("file_format", "seisbench-waveform")
+                tmp_format_version = f_wave.attrs.get("format_version", "1.0")
+
                 try:
                     g_data_format = f_wave["data_format"]
                     tmp_data_format = {
@@ -663,11 +678,23 @@ class WaveformDataset:
                     )
                     tmp_data_format = {}
 
-            if data_format is None:
-                data_format = tmp_data_format
+            data_format = tmp_data_format if data_format is None else data_format
+            file_format = tmp_file_format if file_format is None else file_format
+            format_version = (
+                tmp_format_version if format_version is None else format_version
+            )
 
-            if not tmp_data_format == data_format:
+            if not data_format == tmp_data_format:
                 raise ValueError("Found inconsistent data format groups.")
+
+            if file_format != tmp_file_format:
+                raise ValueError("Inconsistent file formats between chunks.")
+
+            if format_version != tmp_format_version:
+                raise ValueError("Inconsistent file format versions between chunks.")
+
+        self._file_format = file_format
+        self._format_version = format_version
 
         for key in data_format.keys():
             if isinstance(data_format[key], bytes):
@@ -2574,6 +2601,9 @@ class WaveformDataWriter:
     :return: None
     """
 
+    FILE_FORMAT = "seisbench-waveform"
+    FORMAT_VERSION = "1.0"
+
     def __init__(self, metadata_path, waveforms_path):
         self.metadata_path = Path(metadata_path)
         self.waveforms_path = Path(waveforms_path)
@@ -2689,6 +2719,8 @@ class WaveformDataWriter:
 
         if self._waveform_file is None:
             self._waveform_file = h5py.File(self.waveforms_path, "w")
+            self._waveform_file.attrs["file_format"] = self.FILE_FORMAT
+            self._waveform_file.attrs["format_version"] = self.FORMAT_VERSION
             self._waveform_file.create_group("data")
 
         if len(bucket) == 1:
