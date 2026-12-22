@@ -744,7 +744,7 @@ class StandardLabeller(PickLabeller):
         if self.low is None:
             low = 0
         else:
-            if self.low > 0:
+            if self.low >= 0:
                 low = self.low
             else:
                 low = trace_length + self.low

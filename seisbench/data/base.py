@@ -2694,7 +2694,7 @@ class WaveformDataWriter:
         )  # Note that this is only a reference to the metadata. This is later used to modify the trace_name attribute.
 
         if self.bucketer is None:
-            self._write_bucket([metadata, waveform])
+            self._write_bucket([(metadata, waveform)])
         else:
             bucket = self.bucketer.get_bucket(metadata, waveform)
             self._cache[bucket].append((metadata, waveform))

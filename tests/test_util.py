@@ -178,6 +178,19 @@ def test_pick_list_select():
     assert len(picks.select(trace_id=r"CX\.PB0[12]\.")) == 2
 
 
+@pytest.mark.parametrize("cls", [seisbench.util.Pick, seisbench.util.Detection])
+def test_annotation_sorting(cls):
+    t0 = obspy.UTCDateTime(0)
+    # Station names are in reverse time order
+    items = [
+        cls(f"CX.{station}.", start_time=t0 + i, end_time=t0 + i + 1)
+        for i, station in enumerate(["C", "B", "A"])
+    ]
+
+    assert sorted(items[::-1]) == items
+    assert not items[1] < items[0]
+
+
 def test_detection_list_select():
     detections = seisbench.util.DetectionList(
         [
