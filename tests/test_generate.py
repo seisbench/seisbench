@@ -2334,6 +2334,26 @@ def test_align_groups_on_key():
     assert np.allclose(metadata2["trace_s_arrival_sample"], [110, 250])
 
 
+@pytest.mark.parametrize("completeness", [0.5, 1.0])
+def test_align_groups_on_key_completeness_shift(completeness):
+    # Each sample holds its index on a common clock. The pick is at 600.
+    x = [np.arange(start, start + 1000, dtype=float)[None] for start in (0, 100)]
+    metadata = {
+        "trace_p_arrival_sample": [600, 500],
+        "trace_sampling_rate_hz": [100, 100],
+    }
+    align = seisbench.generate.AlignGroupsOnKey(
+        "trace_p_arrival_sample", completeness=completeness
+    )
+    state_dict = {"X": (x, metadata)}
+
+    align(state_dict)
+
+    x2, metadata2 = state_dict["X"]
+    for i, pick in enumerate(metadata2["trace_p_arrival_sample"]):
+        assert x2[i, 0, pick] == 600
+
+
 def test_utc_offsets():
     offsets = seisbench.generate.UTCOffsets(key=("X", "X2"))
     t0 = UTCDateTime()
