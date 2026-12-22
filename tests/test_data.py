@@ -1,4 +1,5 @@
 import logging
+import shutil
 from pathlib import Path
 from unittest.mock import patch
 
@@ -376,6 +377,75 @@ def test_download_preprocessed_urls(tmp_path):
 
     remote_path = sbd.DummyDataset._remote_path()
     assert set(urls) == {f"{remote_path}/chunks", f"{remote_path}/metadata.csv"}
+
+
+@pytest.mark.parametrize(
+    "dataset_class, chunks",
+    [(sbd.DummyDataset, [""]), (sbd.ChunkedDummyDataset, ["0", "1"])],
+)
+def test_metadata_only(tmp_path, data_dir, caplog, dataset_class, chunks):
+    downloads = []
+
+    def mock_download(url, target, *args, **kwargs):
+        file_name = Path(url).name
+        source = data_dir / dataset_class.__name__.lower() / file_name
+        if not source.is_file():
+            raise ValueError(f"Invalid URL: {url}")
+        downloads.append(file_name)
+        shutil.copy(source, target)
+
+    full_metadata = dataset_class().metadata
+
+    with (
+        patch("seisbench.cache_data_root", tmp_path),
+        patch("seisbench.util.download_http", mock_download),
+    ):
+        with caplog.at_level(logging.WARNING):
+            data = dataset_class(metadata_only=True)
+        assert "Sampling rate not specified in metadata." in caplog.text
+        assert "Component order not specified" not in caplog.text
+
+        assert [x for x in downloads if x != "chunks"] == [
+            f"metadata{chunk}.csv" for chunk in chunks
+        ]
+        assert not list(tmp_path.rglob("waveforms*"))
+
+        # These columns are inferred from the data format in the waveform file
+        assert data.metadata["trace_sampling_rate_hz"].isna().all()
+        assert "trace_component_order" not in data.metadata.columns
+        pd.testing.assert_frame_equal(
+            data.metadata.drop(columns="trace_sampling_rate_hz"),
+            full_metadata.drop(
+                columns=["trace_sampling_rate_hz", "trace_component_order"]
+            ),
+        )
+        assert len(data.train()) == (full_metadata["split"] == "train").sum()
+
+        data.grouping = "trace_name"
+        combined = data + data
+        for access in [
+            lambda: data.get_waveforms(0),
+            lambda: data.train().get_sample(0),
+            lambda: data.get_sample(0, sampling_rate=50),
+            lambda: data.get_group_samples(0, sampling_rate=50),
+            lambda: combined.get_group_samples(0, sampling_rate=50),
+            lambda: data.preload_waveforms(),
+        ]:
+            with pytest.raises(ValueError, match="metadata_only"):
+                access()
+
+        # The full dataset can still be downloaded into the same cache afterwards
+        data = dataset_class()
+        assert data.get_waveforms(0).shape[0] == 3
+
+
+def test_metadata_only_compile_from_source(tmp_path):
+    with (
+        patch("seisbench.cache_data_root", tmp_path),
+        patch("seisbench.util.download_http", side_effect=ValueError),
+    ):
+        with pytest.raises(ValueError, match="metadata_only"):
+            sbd.DummyDataset(metadata_only=True, compile_from_source=True)
 
 
 def test_unify_sampling_rate(caplog):

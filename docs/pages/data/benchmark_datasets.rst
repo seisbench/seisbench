@@ -8,6 +8,13 @@ SeisBench facilitates the downloading of a suite of publicly available seismic w
 for training of machine learning algorithms. An overview of the contents of each dataset is below,
 along with the corresponding citation.
 
+.. admonition:: Hint
+
+    The waveform files of many datasets are large. To explore a dataset before downloading the waveforms, use the option
+    ``metadata_only``, for example, ``sbd.ETHZ(metadata_only=True)``. This will only download the metadata.
+    The option is available for all waveform datasets that can be downloaded from the SeisBench repository, but not for
+    spectra and DAS datasets.
+
 AQ2009
 ------
 

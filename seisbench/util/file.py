@@ -267,7 +267,7 @@ def callback_if_uncached(
         seisbench.logger.info("Moving partial files to target")
         for partial_file, file in zip(partial_files, files):
             if partial_file.is_file():
-                partial_file.rename(file)
+                partial_file.replace(file)  # Overwrites existing files on all platforms
 
 
 def safe_extract_tar(tar, path=".", members=None, *, numeric_owner=False):
