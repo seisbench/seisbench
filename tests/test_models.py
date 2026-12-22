@@ -2514,6 +2514,36 @@ def test_cred_forward():
         np.testing.assert_allclose(pred, pred_logit)
 
 
+@pytest.mark.parametrize(
+    "cls, args, shape",
+    [
+        (seisbench.models.CRED, (), (3, 76, 41)),
+        (seisbench.models.DPPPicker, ("P",), (1, 500)),
+        (seisbench.models.DPPPicker, ("S",), (2, 500)),
+        (seisbench.models.EQTP, (), (3, 12000)),
+        (seisbench.models.EQTransformer, (), (3, 6000)),
+        (seisbench.models.OBSTransformer, (), (3, 6000)),
+        (seisbench.models.RPNet, (), (1, 400)),
+    ],
+)
+def test_lstm_models_single_window(cls, args, shape):
+    # PyTorch 2.16.0 is broken for LSTMs with batch size 1 on some ARM CPUs
+    # (https://github.com/pytorch/pytorch/issues/210121)
+    model = cls(*args)
+    model.eval()
+    x = torch.rand(2, *shape)
+
+    with torch.no_grad():
+        pred = model(x)
+        pred_single = model(x[:1])
+
+    if isinstance(pred, torch.Tensor):
+        pred, pred_single = [pred], [pred_single]
+
+    for p, ps in zip(pred, pred_single):
+        np.testing.assert_allclose(p[:1].numpy(), ps.numpy(), atol=1e-6)
+
+
 def test_argdict_get_with_default():
     model = seisbench.models.PhaseNet()
     model._annotate_args["testarg"] = ("Test docstr", 1)
