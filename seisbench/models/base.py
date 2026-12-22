@@ -2944,7 +2944,7 @@ class WaveformPipeline(ABC):
         cls._local_path().mkdir(parents=True, exist_ok=True)
 
         def download_callback(config_path):
-            remote_config_path = os.path.join(cls._remote_path(), f"{name}.json")
+            remote_config_path = f"{cls._remote_path()}/{name}.json"
             util.download_http(remote_config_path, config_path, progress_bar=False)
 
         seisbench.util.callback_if_uncached(

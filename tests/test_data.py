@@ -357,6 +357,27 @@ def test_download_dataset_chunk_arg(tmp_path):
         assert "Called with chunks" in str(e)
 
 
+def test_download_preprocessed_urls(tmp_path):
+    """
+    Test ensures that remote URLs use forward slashes on all operating systems
+    """
+    urls = []
+
+    def mock_download(url, target, *args, **kwargs):
+        urls.append(url)
+        raise ValueError("Invalid URL")
+
+    with (
+        patch("seisbench.cache_data_root", tmp_path),
+        patch("seisbench.util.download_http", mock_download),
+    ):
+        with pytest.raises(FileNotFoundError):
+            sbd.DummyDataset()
+
+    remote_path = sbd.DummyDataset._remote_path()
+    assert set(urls) == {f"{remote_path}/chunks", f"{remote_path}/metadata.csv"}
+
+
 def test_unify_sampling_rate(caplog):
     dummy = sbd.DummyDataset()
     del dummy._metadata["trace_sampling_rate_hz"]
