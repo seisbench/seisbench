@@ -881,6 +881,10 @@ def test_waveform_pipeline_list_pretrained(tmp_path):
 
                 configurations = MyPipeline.list_pretrained(details=True)
                 assert configurations == {"myconfig": "test docstring"}
+                assert (
+                    download_http.call_args.args[0]
+                    == f"{MyPipeline._remote_path()}/myconfig.json"
+                )
 
 
 def test_waveform_pipeline_from_pretrained(tmp_path):
@@ -915,6 +919,10 @@ def test_waveform_pipeline_from_pretrained(tmp_path):
 
                 gpd_from_pretrained.assert_called_once_with(
                     "dummy", force=False, wait_for_file=False
+                )
+                assert (
+                    download_http.call_args.args[0]
+                    == f"{MyPipeline._remote_path()}/myconfig.json"
                 )
 
 
