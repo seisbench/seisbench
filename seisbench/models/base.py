@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import json
 import math
-import os
 import re
 import tempfile
 import warnings
@@ -2944,7 +2943,7 @@ class WaveformPipeline(ABC):
         cls._local_path().mkdir(parents=True, exist_ok=True)
 
         def download_callback(config_path):
-            remote_config_path = f"{cls._remote_path()}/{name}.json"
+            remote_config_path = urljoin(cls._remote_path() + "/", f"{name}.json")
             util.download_http(remote_config_path, config_path, progress_bar=False)
 
         seisbench.util.callback_if_uncached(
@@ -3011,8 +3010,8 @@ class WaveformPipeline(ABC):
             for configuration in configurations:
 
                 def download_callback(config_path):
-                    remote_config_path = os.path.join(
-                        cls._remote_path(), f"{configuration}.json"
+                    remote_config_path = urljoin(
+                        cls._remote_path() + "/", f"{configuration}.json"
                     )
                     seisbench.util.download_http(
                         remote_config_path, config_path, progress_bar=False

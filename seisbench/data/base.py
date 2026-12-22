@@ -2321,7 +2321,7 @@ class AbstractBenchmarkDataset(ABC):
             # Search for chunk file in cache or remote repository.
             # This is necessary, because otherwise it is unclear if datasets have been downloaded completely.
             def chunks_callback(file):
-                remote_chunks_path = f"{cls._remote_path()}/chunks"
+                remote_chunks_path = urljoin(cls._remote_path() + "/", "chunks")
                 try:
                     seisbench.util.download_http(
                         remote_chunks_path, file, progress_bar=False, precheck_timeout=0
@@ -2354,10 +2354,10 @@ class AbstractBenchmarkDataset(ABC):
         """
         self.path.mkdir(parents=True, exist_ok=True)
 
-        remote_base = self._remote_path()
+        remote_base = self._remote_path() + "/"
         for file_name, output_file in zip(self._files, output_files):
             file_name = file_name.replace("$CHUNK", chunk)
-            remote_file_path = f"{remote_base}/{file_name}"
+            remote_file_path = urljoin(remote_base, file_name)
 
             seisbench.util.download_http(
                 remote_file_path, output_file, desc=f"Downloading {file_name}"
