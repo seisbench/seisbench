@@ -51,6 +51,27 @@ You can simply iterate over all your inputs.
 For advanced users SeisBench exposes the asynchronous implementations ``annotate_async`` and ``classify_async``.
 Both functions are implemented to release the GIL during heavy IO or numerical operations.
 
+.. hint::
+
+    While SeisBench builds on xdas, other Python libraries for DAS processing exist. If you're workflow runs on another
+    library and reading the data with xdas is not an option, you can use compatibility layers. For example,
+    `unidas <https://github.com/DASDAE/unidas>`_ offers a lightweight conversion wrapper:
+
+    .. code-block:: python
+
+        import dascore as dc
+        import unidas
+
+        # Read with dascore
+        dc_patch = dc.read(file)
+        # Convert to xdas
+        xdas_array = unidas.convert(dc_patch, "xdas.DataArray")
+        # Apply SeisBench DAS model
+        sb_model.classify(xdas_array)
+
+    Similar conversions can be applied to the output. Note that xdas needs to be install in all cases, as it's
+    underlying the internal processing in SeisBench.
+
 Models integrated into SeisBench
 --------------------------------
 
