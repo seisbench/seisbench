@@ -264,7 +264,7 @@ class TestHelpers:
         assert dt.year == 2021
 
     def test_to_utc_naive_datetime(self):
-        t = datetime(2021, 1, 2, 10, 0, 0)  # noqa: DTZ001  intentionally naive
+        t = datetime(2021, 1, 2, 10, 0, 0)
         dt = _to_utc(t)
         assert dt.tzinfo == timezone.utc
 
