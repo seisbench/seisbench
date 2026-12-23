@@ -6,7 +6,6 @@ import fnmatch
 import json
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional, Union
 from urllib.parse import urlparse
 
 import nest_asyncio
@@ -14,16 +13,16 @@ import pandas as pd
 from obspy import UTCDateTime
 
 import seisbench.util as sbu
+
 from .exceptions import (
     PickClientConnectionError,
-    PickClientException,
     PickClientNotFoundError,
 )
 
 # Optional dependencies — raise helpful errors if missing
 try:
-    import s3fs as _s3fs
     import pyarrow.parquet as _pq
+    import s3fs as _s3fs
 except ImportError:
     _s3fs = sbu.MissingOptionalDependency("s3fs", "seisbench[clients]")
     _pq = sbu.MissingOptionalDependency("pyarrow", "seisbench[clients]")
@@ -86,7 +85,7 @@ def _empty_availability() -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # URL parsing
 # ---------------------------------------------------------------------------
-def _parse_url(url: str) -> tuple[str, str, Optional[str], Optional[str]]:
+def _parse_url(url: str) -> tuple[str, str, str | None, str | None]:
     """
     Parse a catalog URL into ``(bucket, prefix, region, endpoint_url)``.
 
@@ -120,10 +119,10 @@ def _parse_url(url: str) -> tuple[str, str, Optional[str], Optional[str]]:
 
 
 def _make_fs(
-    region: Optional[str],
-    endpoint: Optional[str],
+    region: str | None,
+    endpoint: str | None,
     anon: bool = True,
-) -> "_s3fs.S3FileSystem":
+) -> _s3fs.S3FileSystem:
     client_kwargs: dict = {}
     if region:
         client_kwargs["region_name"] = region
@@ -135,7 +134,7 @@ def _make_fs(
 # ---------------------------------------------------------------------------
 # Time helpers
 # ---------------------------------------------------------------------------
-def _to_utc(t: Union[UTCDateTime, datetime]) -> datetime:
+def _to_utc(t: UTCDateTime | datetime) -> datetime:
     """Normalize *t* to a UTC-aware :class:`datetime.datetime`."""
     if isinstance(t, UTCDateTime):
         return t.datetime.replace(tzinfo=timezone.utc)
@@ -144,7 +143,7 @@ def _to_utc(t: Union[UTCDateTime, datetime]) -> datetime:
     raise TypeError(f"Expected UTCDateTime or datetime, got {type(t).__name__}")
 
 
-def _year_months(start: datetime, end: datetime) -> List[tuple[int, int]]:
+def _year_months(start: datetime, end: datetime) -> list[tuple[int, int]]:
     """Return ``[(year, month), ...]`` spanning *start* to *end* inclusive."""
     result, y, m = [], start.year, start.month
     while (y, m) <= (end.year, end.month):
@@ -159,7 +158,7 @@ def _year_months(start: datetime, end: datetime) -> List[tuple[int, int]]:
 # Wildcard / TID filtering
 # ---------------------------------------------------------------------------
 def _filter_tid(
-    df: pd.DataFrame, network: str, station: str, location: Optional[str]
+    df: pd.DataFrame, network: str, station: str, location: str | None
 ) -> pd.DataFrame:
     """
     Filter *df* (must have column ``tid`` = ``NET.STA.LOC``) by wildcard patterns.
@@ -176,10 +175,11 @@ def _filter_tid(
             return False
         if not fnmatch.fnmatch(sta, station):
             return False
-        if location is not None and location != "*":
-            if not fnmatch.fnmatch(loc, location):
-                return False
-        return True
+        return not (
+            location is not None
+            and location != "*"
+            and not fnmatch.fnmatch(loc, location)
+        )
 
     return df[df["tid"].map(_match)]
 
@@ -230,7 +230,7 @@ class PickClient:
         self._anon = anon
         self._bucket, self._prefix, self._region, self._endpoint = _parse_url(url)
         self._fs = _make_fs(self._region, self._endpoint, anon=anon)
-        self._stations_cache: Optional[pd.DataFrame] = None
+        self._stations_cache: pd.DataFrame | None = None
         self._runs_cache: dict[str, dict] = {}
 
         self._check_reachable()
@@ -256,7 +256,7 @@ class PickClient:
                 f"(stations.parquet missing at s3://{path})"
             )
 
-    def _list_networks(self) -> List[str]:
+    def _list_networks(self) -> list[str]:
         """Return every network code present in the catalog."""
         picks_root = self._s3("picks") + "/"
         try:
@@ -279,8 +279,8 @@ class PickClient:
         return self._s3(f"availability/network={network}/availability.parquet")
 
     def _list_pick_files(
-        self, networks: List[str], ym_list: List[tuple[int, int]]
-    ) -> List[str]:
+        self, networks: list[str], ym_list: list[tuple[int, int]]
+    ) -> list[str]:
         """Return S3 paths of every parquet file covering *networks* × *ym_list*."""
         paths = []
         for net in networks:
@@ -288,8 +288,10 @@ class PickClient:
                 prefix = self._picks_prefix(net, year, month)
                 try:
                     paths.extend(self._fs.ls(prefix, detail=False))
-                except Exception:
+                except FileNotFoundError:
                     pass  # Partition absent — normal for sparse catalogs
+                except OSError as exc:
+                    logger.debug("Could not list %s: %s", prefix, exc)
         return paths
 
     @staticmethod
@@ -310,7 +312,7 @@ class PickClient:
 
     @staticmethod
     def _filter_phase(
-        df: pd.DataFrame, phase: Optional[Union[str, List[str]]]
+        df: pd.DataFrame, phase: str | list[str] | None
     ) -> pd.DataFrame:
         if phase is None or df.empty:
             return df
@@ -321,17 +323,17 @@ class PickClient:
     # ------------------------------------------------------------------
     # Async file reading — concurrent per file for network-bound tasks
     # ------------------------------------------------------------------
-    async def _read_files_async(self, paths: List[str]) -> pd.DataFrame:
+    async def _read_files_async(self, paths: list[str]) -> pd.DataFrame:
         """Read *paths* concurrently and return the concatenated DataFrame."""
         if not paths:
             return _empty_picks()
 
-        async def _one(path: str) -> Optional[pd.DataFrame]:
+        async def _one(path: str) -> pd.DataFrame | None:
             try:
                 data = await asyncio.to_thread(self._fs.cat, path)
                 import io
                 return _pq.read_table(io.BytesIO(data)).to_pandas()
-            except Exception as exc:
+            except OSError as exc:
                 logger.warning("Could not read %s: %s", path, exc)
                 return None
 
@@ -347,9 +349,9 @@ class PickClient:
         network: str,
         station: str,
         location: str,
-        starttime: Union[UTCDateTime, datetime],
-        endtime: Union[UTCDateTime, datetime],
-        phase: Optional[Union[str, List[str]]] = None,
+        starttime: UTCDateTime | datetime,
+        endtime: UTCDateTime | datetime,
+        phase: str | list[str] | None = None,
     ) -> pd.DataFrame:
         """
         Query phase picks from the catalog.
@@ -376,9 +378,9 @@ class PickClient:
         network: str,
         station: str,
         location: str,
-        starttime: Union[UTCDateTime, datetime],
-        endtime: Union[UTCDateTime, datetime],
-        phase: Optional[Union[str, List[str]]] = None,
+        starttime: UTCDateTime | datetime,
+        endtime: UTCDateTime | datetime,
+        phase: str | list[str] | None = None,
     ) -> pd.DataFrame:
         """Async version of :py:func:`get_picks`."""
         start, end = _to_utc(starttime), _to_utc(endtime)
@@ -416,9 +418,9 @@ class PickClient:
         network: str,
         station: str,
         location: str,
-        starttime: Union[UTCDateTime, datetime],
-        endtime: Union[UTCDateTime, datetime],
-        phase: Optional[Union[str, List[str]]] = None,
+        starttime: UTCDateTime | datetime,
+        endtime: UTCDateTime | datetime,
+        phase: str | list[str] | None = None,
     ) -> pd.DataFrame:
         """
         Query station-day availability from the catalog.
@@ -448,9 +450,9 @@ class PickClient:
         network: str,
         station: str,
         location: str,
-        starttime: Union[UTCDateTime, datetime],
-        endtime: Union[UTCDateTime, datetime],
-        phase: Optional[Union[str, List[str]]] = None,
+        starttime: UTCDateTime | datetime,
+        endtime: UTCDateTime | datetime,
+        phase: str | list[str] | None = None,
     ) -> pd.DataFrame:
         """Async version of :py:func:`get_availability`."""
         start, end = _to_utc(starttime), _to_utc(endtime)
@@ -461,13 +463,13 @@ class PickClient:
         else:
             networks = [network]
 
-        async def _read_avail(net: str) -> Optional[pd.DataFrame]:
+        async def _read_avail(net: str) -> pd.DataFrame | None:
             path = self._availability_path(net)
             try:
                 data = await asyncio.to_thread(self._fs.cat, path)
                 import io
                 return pd.read_parquet(io.BytesIO(data))
-            except Exception:
+            except OSError:
                 return None
 
         results = await asyncio.gather(*[_read_avail(n) for n in networks])
@@ -487,17 +489,17 @@ class PickClient:
     # ------------------------------------------------------------------
     def get_stations(
         self,
-        network: Optional[str] = None,
-        station: Optional[str] = None,
-        location: Optional[str] = None,
-        minlatitude: Optional[float] = None,
-        maxlatitude: Optional[float] = None,
-        minlongitude: Optional[float] = None,
-        maxlongitude: Optional[float] = None,
-        latitude: Optional[float] = None,
-        longitude: Optional[float] = None,
-        minradius: Optional[float] = None,
-        maxradius: Optional[float] = None,
+        network: str | None = None,
+        station: str | None = None,
+        location: str | None = None,
+        minlatitude: float | None = None,
+        maxlatitude: float | None = None,
+        minlongitude: float | None = None,
+        maxlongitude: float | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        minradius: float | None = None,
+        maxradius: float | None = None,
     ) -> pd.DataFrame:
         """
         Return station metadata from the catalog.
@@ -576,9 +578,9 @@ class PickClient:
     # ------------------------------------------------------------------
     def get_picks_by_area(
         self,
-        starttime: Union[UTCDateTime, datetime],
-        endtime: Union[UTCDateTime, datetime],
-        phase: Optional[Union[str, List[str]]] = None,
+        starttime: UTCDateTime | datetime,
+        endtime: UTCDateTime | datetime,
+        phase: str | list[str] | None = None,
         **station_kwargs,
     ) -> pd.DataFrame:
         """
@@ -602,9 +604,9 @@ class PickClient:
 
     async def get_picks_by_area_async(
         self,
-        starttime: Union[UTCDateTime, datetime],
-        endtime: Union[UTCDateTime, datetime],
-        phase: Optional[Union[str, List[str]]] = None,
+        starttime: UTCDateTime | datetime,
+        endtime: UTCDateTime | datetime,
+        phase: str | list[str] | None = None,
         **station_kwargs,
     ) -> pd.DataFrame:
         """Async version of :py:func:`get_picks_by_area`."""

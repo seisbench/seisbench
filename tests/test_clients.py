@@ -2,23 +2,26 @@
 Unit tests for seisbench.clients.PickClient.
 
 All tests use a mock S3 backend — no live network connections required.
+The tests are skipped automatically when the optional client dependencies
+(s3fs, pyarrow) are not installed.
 """
 from __future__ import annotations
 
 import io
 import json
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch, PropertyMock
+from unittest.mock import patch
 
 import pandas as pd
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 from obspy import UTCDateTime
 
+# Skip the entire module if optional dependencies are absent
+pytest.importorskip("s3fs", reason="seisbench[clients] not installed")
+pytest.importorskip("pyarrow", reason="seisbench[clients] not installed")
+
 from seisbench.clients import PickClient
 from seisbench.clients.exceptions import (
-    PickClientConnectionError,
     PickClientNotFoundError,
 )
 from seisbench.clients.pick_client import (
@@ -261,7 +264,7 @@ class TestHelpers:
         assert dt.year == 2021
 
     def test_to_utc_naive_datetime(self):
-        t = datetime(2021, 1, 2, 10, 0, 0)
+        t = datetime(2021, 1, 2, 10, 0, 0)  # noqa: DTZ001  intentionally naive
         dt = _to_utc(t)
         assert dt.tzinfo == timezone.utc
 
@@ -509,7 +512,7 @@ class TestPickClientAsync:
 class TestAliases:
     def test_known_aliases_resolve(self):
         from seisbench.clients.pick_client import _KNOWN_ALIASES, _parse_url
-        for alias, url in _KNOWN_ALIASES.items():
-            bucket, prefix, region, endpoint = _parse_url(url)
+        for url in _KNOWN_ALIASES.values():
+            bucket, _prefix, region, _endpoint = _parse_url(url)
             assert bucket == "quakescope-picks-2026"
             assert region == "us-east-2"
