@@ -82,6 +82,9 @@ class WaveformDataset:
     :param kwargs:
     """
 
+    # Set by WaveformBenchmarkDataset if only the metadata was requested
+    _metadata_only: bool = False
+
     def __init__(
         self,
         path: Path | str = None,
@@ -284,9 +287,10 @@ class WaveformDataset:
         if value is None:
             value = seisbench.config["dimension_order"]
 
-        self._dimension_mapping = self._get_dimension_mapping(
-            "N" + self._data_format["dimension_order"], value
-        )
+        if not self._metadata_only:
+            self._dimension_mapping = self._get_dimension_mapping(
+                "N" + self._data_format["dimension_order"], value
+            )
         self._dimension_order = value
 
     @property
@@ -318,6 +322,11 @@ class WaveformDataset:
 
     @component_order.setter
     def component_order(self, value: tuple[str] | str | None):
+        if self._metadata_only:
+            # The source component order might only be defined in the waveform file
+            self._component_order = value or seisbench.config["component_order"]
+            return
+
         if value is None:
             value = seisbench.config["component_order"]
             seisbench.logger.warning(
@@ -525,7 +534,13 @@ class WaveformDataset:
             self._metadata["trace_sampling_rate_hz"] = self.data_format["sampling_rate"]
 
         else:
-            seisbench.logger.warning("Sampling rate not specified in data set.")
+            if self._metadata_only:
+                seisbench.logger.warning(
+                    "Sampling rate not specified in metadata. It might be specified in the waveform file, "
+                    "which is not loaded with metadata_only=True."
+                )
+            else:
+                seisbench.logger.warning("Sampling rate not specified in data set.")
             self._metadata["trace_sampling_rate_hz"] = np.nan
 
         if (
@@ -645,8 +660,18 @@ class WaveformDataset:
 
             if not metadata_path.is_file():
                 raise FileNotFoundError(f"Missing metadata file{chunks_str}")
-            if not waveform_path.is_file():
+            if not self._metadata_only and not waveform_path.is_file():
                 raise FileNotFoundError(f"Missing waveforms file{chunks_str}")
+
+    def _verify_waveforms_available(self):
+        """
+        Raises an exception if the dataset has been loaded without waveforms.
+        """
+        if self._metadata_only:
+            raise ValueError(
+                f"Can not load waveforms, because dataset '{self.name}' was loaded with metadata_only=True. "
+                f"Load the dataset without this option to access the waveforms."
+            )
 
     def _read_data_format(self):
         """
@@ -655,6 +680,10 @@ class WaveformDataset:
 
         :return: Data format dict
         """
+        if self._metadata_only:
+            self._file_format = None
+            self._format_version = None
+            return {}
 
         data_format = None
         file_format = None
@@ -726,6 +755,9 @@ class WaveformDataset:
 
         :return: None
         """
+        if self._metadata_only:
+            return
+
         if "component_order" in self.data_format:
             if "trace_component_order" in self.metadata.columns:
                 if (
@@ -848,6 +880,8 @@ class WaveformDataset:
 
         :param pbar: If true, shows progress bar. Defaults to False.
         """
+        self._verify_waveforms_available()
+
         if self.cache is None:
             seisbench.logger.warning("Skipping preload, as cache is disabled.")
             return
@@ -1050,6 +1084,8 @@ class WaveformDataset:
         :param sampling_rate: Target sampling rate, overwrites sampling rate for dataset.
         :return: Tuple with the waveforms and the metadata of the sample.
         """
+        self._verify_waveforms_available()
+
         if self._metadata_lookup is None:
             metadata = self.metadata.iloc[idx].to_dict()
         else:
@@ -1168,6 +1204,8 @@ class WaveformDataset:
         """
         Get waveforms based on load metadata
         """
+        self._verify_waveforms_available()
+
         waveforms = {}
         chunks, metadata_paths, waveforms_path = self._chunks_with_paths()
 
@@ -1277,6 +1315,7 @@ class WaveformDataset:
 
     def _get_group_internal(self, idx, return_metadata, sampling_rate=None):
         self._verify_grouping_defined()
+        self._verify_waveforms_available()
 
         group = self._groups[idx]
         idx = self._groups_to_trace_idx[group]
@@ -2077,14 +2116,15 @@ class MultiWaveformDataset:
         group = self._groups[idx]
         idx = self._groups_to_trace_idx[group]
 
-        metadata = self.metadata.iloc[idx].to_dict("list")
-
-        sampling_rate = self._get_sample_unify_sampling_rate(metadata, sampling_rate)
-
         lookups = defaultdict(list)
         for query_idx, i in enumerate(idx):
             dataset_idx, _ = self._resolve_idx(i)
+            self.datasets[dataset_idx]._verify_waveforms_available()
             lookups[dataset_idx].append(query_idx)
+
+        metadata = self.metadata.iloc[idx].to_dict("list")
+
+        sampling_rate = self._get_sample_unify_sampling_rate(metadata, sampling_rate)
 
         waveforms_pre = {}
         for dataset_idx, query_idx in lookups.items():
@@ -2407,11 +2447,30 @@ class AbstractBenchmarkDataset(ABC):
 class WaveformBenchmarkDataset(AbstractBenchmarkDataset, WaveformDataset, ABC):
     """
     This class is the base class for benchmark waveform datasets. For the functionality, see the superclasses.
+
+    :param metadata_only: If true, only downloads and loads the metadata but not the waveforms. All functions accessing
+                          waveforms will raise an exception. The data format, which is stored in the waveform file, will
+                          be empty. Only available for datasets in the SeisBench repository, but not when compiling
+                          datasets from source.
+    :type metadata_only: bool
     """
 
     _files = ["metadata$CHUNK.csv", "waveforms$CHUNK.hdf5"]
 
+    def __init__(self, *args, metadata_only: bool = False, **kwargs):
+        self._metadata_only = metadata_only
+        if metadata_only:
+            self._files = ["metadata$CHUNK.csv"]
+
+        super().__init__(*args, **kwargs)
+
     def _download_dataset_wrapper(self, files, chunk, **kwargs):
+        if self._metadata_only:
+            raise ValueError(
+                "The option metadata_only is only available for datasets in the SeisBench repository, "
+                "but not when compiling a dataset from source."
+            )
+
         tmp_download_args = self.add_chunk_to_download_args(chunk, kwargs)
 
         # Turn the ``files`` argument into the ``writer`` argument. Necessary for backwards compatibility.
