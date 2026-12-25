@@ -1909,6 +1909,15 @@ def test_gaussian_noise():
     )  # Bounds are rather liberal to ensure a stable test
 
 
+def test_gaussian_noise_absolute_maximum():
+    np.random.seed(42)
+    x = np.tile([-10.0, 1.0], 50000)[None]
+    state_dict = {"X": (x, {})}
+    seisbench.generate.GaussianNoise(scale=(0.1, 0.1))(state_dict)
+
+    assert np.std(state_dict["X"][0] - x) == pytest.approx(1.0, rel=0.02)
+
+
 def test_rotate_horizontal_components():
     np.random.seed(42)
 

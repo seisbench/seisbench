@@ -840,7 +840,7 @@ class GaussianNoise:
             # Ensure metadata is not modified inplace unless input and output key are anyhow identical
             metadata = copy.deepcopy(metadata)
 
-        scale = np.random.uniform(*self.scale) * np.max(x)
+        scale = np.random.uniform(*self.scale) * np.max(np.abs(x))
         noise = np.random.randn(*x.shape).astype(x.dtype) * scale
         x = x + noise
 
