@@ -270,6 +270,8 @@ class StreamPickLabeller(PickLabeller):
             if label == "P":
                 if self.polarity_column in metadata:
                     polarity = metadata[self.polarity_column]
+                    if j is not None and not isinstance(polarity, str):
+                        polarity = polarity[j]  # One polarity per window
                     if polarity not in ["U", "D"]:
                         return
                     target_idx = self.label_ids.get(polarity)
@@ -324,7 +326,8 @@ class StreamPickLabeller(PickLabeller):
                 # Unknown pick
                 continue
 
-            i = self.label_ids[label]
+            # For polarity labels, label_ids contains polarities instead of phases
+            i = self.label_ids.get(label)
 
             if isinstance(metadata[label_column], (int, np.integer, float)):
                 # Handle single window case
