@@ -439,6 +439,12 @@ def test_sliding_window():
     window(state_dict)
     assert state_dict["X"][0].shape == (0, 3, 1100)
 
+    # Trace shorter than the window by more than one timestep
+    window = SlidingWindow(timestep=100, windowlen=2000)
+    state_dict = copy.deepcopy(base_state_dict)
+    window(state_dict)
+    assert state_dict["X"][0].shape == (0, 3, 2000)
+
     # Fitting at the end
     window = SlidingWindow(timestep=100, windowlen=200)
     state_dict = copy.deepcopy(base_state_dict)

@@ -189,7 +189,7 @@ class SlidingWindow(FixedWindow):
 
         n_windows = (x.shape[self.axis] - windowlen) // timestep + 1
 
-        if n_windows == 0:
+        if n_windows <= 0:
             target_shape = list(x.shape)
             target_shape[self.axis] = windowlen
             x_out = np.zeros_like(x, shape=[0] + target_shape)
