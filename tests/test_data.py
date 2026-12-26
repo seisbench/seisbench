@@ -1183,6 +1183,27 @@ def test_multi_waveform_dataset_filter():
     assert len(multi) == np.sum(mask)
 
 
+def test_multi_waveform_dataset_filter_series_mask():
+    multi = sbd.DummyDataset() + sbd.DummyDataset()
+    mask = pd.Series(np.arange(len(multi)) % 2 == 1)
+    expected = multi.metadata.loc[mask, ["trace_name", "trace_dataset"]]
+    expected = expected.reset_index(drop=True)
+    waveforms = multi.get_waveforms(mask=mask)
+
+    filtered = multi.filter(mask, inplace=False)
+    multi.filter(mask)
+    assert (multi.get_waveforms() == waveforms).all()
+
+    for dataset in (multi, filtered):
+        pd.testing.assert_frame_equal(
+            dataset.metadata[["trace_name", "trace_dataset"]], expected
+        )
+
+    multi.grouping = "trace_name"
+    _, metadata = multi.get_group_samples(0)
+    assert set(metadata["trace_name"]) == {multi.groups[0]}
+
+
 def test_waveform_dataset_add():
     dummy = sbd.DummyDataset()
     train, dev, test = dummy.train_dev_test()

@@ -262,6 +262,20 @@ def test_multi_data_dataset_filter():
     ).all()
 
 
+def test_multi_data_dataset_filter_series_mask():
+    data_a = sbd.RandomDASDataset(chunks=["0"])
+    data_b = sbd.RandomDASDataset(chunks=["1"])
+    data = sbd.MultiDASDataset([data_a, data_b])
+    mask = pd.Series(np.arange(len(data)) % 2 == 0)
+
+    filtered = data.filter(mask, inplace=False)
+    data.filter(mask)
+
+    for dataset in (data, filtered):
+        assert list(dataset.metadata["trace_dataset"]) == [0, 0, 0, 1, 1]
+        assert list(dataset.metadata.index) == [0, 1, 2, 3, 4]
+
+
 def test_file_format_properties():
     data = sbd.RandomDASDataset()
 

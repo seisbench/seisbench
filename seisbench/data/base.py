@@ -1944,6 +1944,8 @@ class MultiWaveformDataset:
         else:
             if mask is None:
                 mask = np.ones(len(self), dtype=bool)
+            elif isinstance(mask, pd.Series):
+                mask = mask.values  # Index labels differ between the datasets
 
             submasks = self._split_mask(mask)
 
@@ -2005,12 +2007,14 @@ class MultiWaveformDataset:
         :type inplace: bool
         :return: None if filter=true, otherwise the filtered dataset.
         """
+        if isinstance(mask, pd.Series):
+            mask = mask.values  # Index labels differ between the datasets
         submasks = self._split_mask(mask)
         if inplace:
             for submask, dataset in zip(submasks, self.datasets):
                 dataset.filter(submask, inplace=True)
-            # Calculate new metadata
-            self._metadata = pd.concat(x.metadata for x in self.datasets)
+            # Filter the combined metadata to keep the "trace_dataset" column
+            self._metadata = self._metadata[mask].reset_index(drop=True)
             self._build_trace_name_to_idx_dict()
             self.grouping = self.grouping  # Rebuild groups
 
