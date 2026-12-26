@@ -641,8 +641,9 @@ class AlignGroupsOnKey:
 
 class UTCOffsets:
     """
-    Write the offset in samples between the different traces into the metadata.
-    The offset of the trace with the earliest start time is set to 0.
+    Write the sample index of the earliest start time in each trace to the metadata.
+    The earliest trace gets 0. Later traces get negative offsets, rounded to
+    the nearest sample.
     In combination with :py:class:`~AlignGroupsOnKey`, this can be used to align traces based on wall time.
 
     :param time_key: Metadata key to read the start times from.
@@ -680,11 +681,13 @@ class UTCOffsets:
         min_time = min(times)
 
         offsets = [
-            (t - min_time) * sampling_rate
+            (min_time - t) * sampling_rate
             for t, sampling_rate in zip(times, metadata["trace_sampling_rate_hz"])
         ]
 
-        metadata[self.offset_key] = np.array(offsets)
+        # AlignGroupsOnKey uses integer indices. Truncating e.g. 0.29 * 100
+        # would place the trace one sample too early.
+        metadata[self.offset_key] = np.rint(offsets)
 
         state_dict[self.key[1]] = x, metadata
 

@@ -2346,13 +2346,37 @@ def test_utc_offsets():
 
     state_dict = {"X": (x, metadata)}
     offsets(state_dict)
-    assert np.allclose(state_dict["X2"][1]["trace_offset_sample"], [0, 50, 5])
+    assert np.allclose(state_dict["X2"][1]["trace_offset_sample"], [0, -50, -5])
 
     state_dict = {"X": (x[0], metadata)}
     with pytest.raises(
         ValueError, match="UTCOffsets can only be applied to group samples"
     ):
         offsets(state_dict)
+
+
+@pytest.mark.parametrize("delay", [100, 29])
+def test_align_groups_by_utc(delay):
+    # The later trace comes first. Both record the same arrival at t0 + 1.5 s.
+    t0 = UTCDateTime("2024-01-01T23:59:59Z")
+    arrivals = [150 - delay, 150]
+    traces = [np.zeros((3, 300)) for _ in arrivals]
+    for trace, arrival in zip(traces, arrivals):
+        trace[:, arrival] = 1
+
+    metadata = {
+        "trace_start_time": [str(t0 + delay / 100), str(t0)],
+        "trace_sampling_rate_hz": [100, 100],
+        "trace_p_arrival_sample": arrivals,
+    }
+    state = {"X": (traces, metadata)}
+    seisbench.generate.UTCOffsets()(state)
+    seisbench.generate.AlignGroupsOnKey("trace_offset_sample")(state)
+
+    aligned, metadata = state["X"]
+    assert aligned.shape == (2, 3, 300 + delay)
+    np.testing.assert_array_equal(aligned.argmax(axis=-1), 150)
+    np.testing.assert_array_equal(metadata["trace_p_arrival_sample"], [150, 150])
 
 
 def test_select_or_pad_along_axis():
