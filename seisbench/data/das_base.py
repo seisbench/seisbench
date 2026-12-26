@@ -334,12 +334,14 @@ class MultiDASDataset:
         :param mask: Boolean mask to apple to metadata.
         :param inplace: If true, filter inplace.
         """
+        if isinstance(mask, pd.Series):
+            mask = mask.values  # Index labels differ between the datasets
         submasks = self._split_mask(mask)
         if inplace:
             for submask, dataset in zip(submasks, self.datasets):
                 dataset.filter(submask, inplace=True)
-            # Calculate new metadata
-            self._metadata = pd.concat(x.metadata for x in self.datasets)
+            # Filter the combined metadata to keep the "trace_dataset" column
+            self._metadata = self._metadata[mask].reset_index(drop=True)
             return None
 
         else:
