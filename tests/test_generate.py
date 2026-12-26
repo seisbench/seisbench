@@ -2420,6 +2420,50 @@ def test_select_or_pad_along_axis():
     assert np.allclose(x2[:, :3], x)
 
 
+@pytest.mark.parametrize("polarity, channel", [("U", 0), ("D", 1), ("N", None)])
+def test_polarity_labeller(polarity, channel):
+    labeller = seisbench.generate.PolarityLabeller(dim=0)
+    metadata = {
+        "trace_P_arrival_sample": 300,
+        "trace_S_arrival_sample": 500,
+        "trace_polarity": polarity,
+    }
+    state_dict = {"X": (np.random.rand(3, 1000), metadata)}
+
+    labeller(state_dict)
+    y = state_dict["y"][0]
+
+    expected = np.zeros((3, 1000))  # Order: Up, Down, Noise
+    if channel is not None:
+        expected[channel] = seisbench.generate.labeling.gaussian_pick(300, 1000, 10)
+    expected[2] = 1 - expected.sum(axis=0)
+    assert np.allclose(y, expected)
+
+
+def test_polarity_labeller_multi_window():
+    labeller = seisbench.generate.PolarityLabeller(dim=1)
+    metadata = {
+        "trace_P_arrival_sample": np.array([300, 400, 500]),
+        "trace_polarity": np.array(["U", "N", "D"]),
+    }
+    state_dict = {"X": (np.random.rand(3, 3, 1000), metadata)}
+
+    labeller(state_dict)
+    y = state_dict["y"][0]
+
+    assert y.shape == (3, 3, 1000)
+    assert np.allclose(y[0, :, 300], [1, 0, 0])
+    assert np.allclose(y[1, :, 400], [0, 0, 1])
+    assert np.allclose(y[2, :, 500], [0, 1, 0])
+    assert np.allclose(y.sum(axis=1), 1)
+
+    # The same polarity for all windows
+    metadata["trace_polarity"] = "D"
+    labeller(state_dict)
+    y = state_dict["y"][0]
+    assert np.allclose(y[[0, 1, 2], 1, [300, 400, 500]], 1)
+
+
 def test_probabilistic_labeller_labels():
     # Test that the probabilistic labeller works with both string and list inputs
     seisbench.generate.ProbabilisticLabeller(
