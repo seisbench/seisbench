@@ -1632,3 +1632,168 @@ def test_file_format_properties():
 
     assert data.file_format == "seisbench-waveform"
     assert data.format_version == "1.0"
+
+
+def test_creating_dataset_tutorial_groups_picks(tmp_path: Path):
+    import ast
+    import json
+    from collections import defaultdict
+    from types import SimpleNamespace
+
+    import obspy
+    from obspy import UTCDateTime
+    from obspy.clients.fdsn.header import FDSNException
+
+    import seisbench.util as sbu
+
+    nb_path = Path(__file__).parent.parent / "examples" / "03b_creating_a_dataset.ipynb"
+    notebook = json.loads(nb_path.read_text(encoding="utf-8"))
+
+    code_cells = []
+    for cell in notebook["cells"]:
+        if cell["cell_type"] != "code":
+            continue
+        source = "".join(cell["source"])
+        cleaned = "\n".join(
+            line for line in source.splitlines() if not line.startswith("!")
+        )
+        ast.parse(cleaned)
+        code_cells.append(cleaned)
+
+    def make_pick(net, sta, loc, cha, time, phase_hint, evaluation_mode="manual"):
+        waveform_id = SimpleNamespace(
+            network_code=net,
+            station_code=sta,
+            location_code=loc,
+            channel_code=cha,
+            id=f"{net}.{sta}.{loc}.{cha}",
+        )
+        return SimpleNamespace(
+            waveform_id=waveform_id,
+            time=time,
+            phase_hint=phase_hint,
+            evaluation_mode=evaluation_mode,
+        )
+
+    def make_event(event_id, origin_time, picks):
+        origin = SimpleNamespace(
+            time=origin_time,
+            time_errors={"uncertainty": None},
+            latitude=46.5,
+            latitude_errors={"uncertainty": 0.5},
+            longitude=8.5,
+            longitude_errors={"uncertainty": 0.5},
+            depth=10_000.0,
+            depth_errors={"uncertainty": 1_000.0},
+        )
+        mag = SimpleNamespace(
+            mag=1.5,
+            mag_errors={"uncertainty": 0.1},
+            magnitude_type="ML",
+            creation_info=SimpleNamespace(agency_id="SED"),
+        )
+        return SimpleNamespace(
+            resource_id=event_id,
+            picks=picks,
+            preferred_origin=lambda: origin,
+            preferred_magnitude=lambda: mag,
+        )
+
+    t0 = UTCDateTime(2015, 1, 2, 0, 0, 0)
+    catalog = [
+        make_event(
+            "ev1",
+            t0,
+            [
+                make_pick("CH", "STA1", "", "HHZ", t0 + 100, "Pg", "manual"),
+                make_pick("CH", "STA1", "", "HHN", t0 + 112, "Sg", "automatic"),
+                make_pick("CH", "STA1", "", "HHE", t0 + 105, None, "manual"),
+                make_pick("CH", "STA2", "", "HHZ", t0 + 120, "Pg", "manual"),
+            ],
+        ),
+        make_event(
+            "ev2",
+            t0 + 400,
+            [
+                make_pick("CH", "STA1", "", "HHZ", t0 + 500, "Pg", "manual"),
+            ],
+        ),
+    ]
+
+    requests_seen = []
+
+    class FakeClient:
+        @staticmethod
+        def get_waveforms(network, station, location, channel, starttime, endtime):
+            requests_seen.append((network, station, starttime, endtime))
+            sr = 100.0
+            npts = int(round((endtime - starttime) * sr)) + 1
+            prefix = channel.rstrip("*")
+            return obspy.Stream(
+                [
+                    obspy.Trace(
+                        data=np.zeros(npts),
+                        header={
+                            "network": network,
+                            "station": station,
+                            "location": "",
+                            "channel": f"{prefix}{comp}",
+                            "starttime": starttime,
+                            "sampling_rate": sr,
+                        },
+                    )
+                    for comp in "ZNE"
+                ]
+            )
+
+    ns = {
+        "sbd": sbd,
+        "sbu": sbu,
+        "obspy": obspy,
+        "UTCDateTime": UTCDateTime,
+        "FDSNException": FDSNException,
+        "defaultdict": defaultdict,
+        "client": FakeClient(),
+        "catalog": catalog,
+        "metadata_path": tmp_path / "metadata.csv",
+        "waveforms_path": tmp_path / "waveforms.hdf5",
+    }
+
+    helper_names = {"get_event_params", "get_trace_params", "get_waveforms"}
+    for source in code_cells:
+        tree = ast.parse(source)
+        funcs = [
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in helper_names
+        ]
+        if funcs:
+            exec(compile(ast.Module(body=funcs, type_ignores=[]), "<nb>", "exec"), ns)
+
+    writer_cells = [s for s in code_cells if "sbd.WaveformDataWriter(" in s]
+    assert len(writer_cells) == 1
+    exec(compile(writer_cells[0], "<nb_writer>", "exec"), ns)
+
+    df = pd.read_csv(tmp_path / "metadata.csv")
+    assert len(df) == 3
+    assert "trace_None_arrival_sample" not in df.columns
+
+    ev1_sta1 = df[(df["source_id"] == "ev1") & (df["station_code"] == "STA1")].iloc[0]
+    assert ev1_sta1["trace_Pg_arrival_sample"] == 6000
+    assert ev1_sta1["trace_Sg_arrival_sample"] == 7200
+    assert ev1_sta1["trace_Pg_status"] == "manual"
+    assert ev1_sta1["trace_Sg_status"] == "automatic"
+
+    ev1_sta2 = df[(df["source_id"] == "ev1") & (df["station_code"] == "STA2")].iloc[0]
+    assert ev1_sta2["trace_Pg_arrival_sample"] == 6000
+    assert pd.isna(ev1_sta2["trace_Sg_arrival_sample"])
+
+    ev2_sta1 = df[(df["source_id"] == "ev2") & (df["station_code"] == "STA1")].iloc[0]
+    assert ev2_sta1["trace_Pg_arrival_sample"] == 6000
+    assert pd.isna(ev2_sta1["trace_Sg_arrival_sample"])
+
+    assert requests_seen == [
+        ("CH", "STA1", t0 + 40, t0 + 172),
+        ("CH", "STA2", t0 + 60, t0 + 180),
+        ("CH", "STA1", t0 + 440, t0 + 560),
+    ]
