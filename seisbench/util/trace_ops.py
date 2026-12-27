@@ -209,7 +209,7 @@ def stream_slice(
 
         samples_start = int(_round_py2((starttime - stats.starttime) * sampling_rate))
         samples_start = max(samples_start, 0)
-        if samples_start >= stats.npts - 1:
+        if samples_start >= stats.npts:
             continue
         slice_starttime = stats.starttime + samples_start * stats.delta
 
