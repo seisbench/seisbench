@@ -329,6 +329,20 @@ def test_round_away():
     assert round_away(-0.5) == _round_py2(-0.5)
 
 
+@pytest.mark.parametrize("npts", [1, 3])
+def test_stream_slice_at_last_sample(npts):
+    trace = obspy.Trace(np.arange(npts), header={"sampling_rate": 100})
+    stream = obspy.Stream([trace])
+    start = trace.stats.endtime
+    end = start + trace.stats.delta
+
+    sliced = stream_slice(stream, start, end)
+
+    assert len(sliced) == 1
+    assert sliced[0].stats.starttime == start
+    np.testing.assert_array_equal(sliced[0].data, trace.data[-1:])
+
+
 @pytest.mark.parametrize("implementation", ["obspy", "seisbench"])
 @pytest.mark.parametrize("sampling_rate", [100, 200])
 def test_slice(
