@@ -266,6 +266,53 @@ class Pick:
         return "\t".join(parts)
 
 
+def filter_close_picks(picks: list[Pick], min_separation: float) -> PickList:
+    """
+    Keep the strongest picks separated by at least a given time.
+
+    Picks compete only within the same trace ID and phase. Visit them in
+    descending order of peak value, breaking ties by input order. A rejected
+    pick cannot suppress another pick. For example, with a separation of
+    0.1 s, peaks at 0, 0.06 and 0.1 s with decreasing scores retain the
+    first and last picks.
+
+    :param picks: Picks with a UTC peak time and a finite peak value.
+    :param min_separation: Minimum separation in seconds, rounded to the
+        nearest nanosecond. Zero disables filtering.
+    :return: A new PickList in input order, containing the original objects.
+    """
+    if not np.isfinite(min_separation) or min_separation < 0:
+        raise ValueError("min_separation must be finite and non-negative")
+    width = round(float(min_separation) * 1_000_000_000)
+    if width == 0:
+        return PickList(picks)
+
+    for pick in picks:
+        if pick.peak_time is None:
+            raise ValueError("Each pick needs a peak_time")
+        if pick.peak_value is None or not np.isfinite(pick.peak_value):
+            raise ValueError("Each pick needs a finite peak_value")
+
+    # Each bin holds at most one retained time. Only that bin and its two
+    # neighbours can contain a conflicting pick, even in a long catalog.
+    retained = {}
+    keep = [False] * len(picks)
+    for i in sorted(range(len(picks)), key=lambda i: picks[i].peak_value, reverse=True):
+        pick = picks[i]
+        time = pick.peak_time.ns
+        bucket = time // width
+        times = retained.setdefault((pick.trace_id, pick.phase), {})
+        if any(
+            j in times and abs(time - times[j]) < width
+            for j in (bucket - 1, bucket, bucket + 1)
+        ):
+            continue
+        times[bucket] = time
+        keep[i] = True
+
+    return PickList(pick for pick, selected in zip(picks, keep) if selected)
+
+
 class Detection:
     """
     This class serves as container for storing detection information.
