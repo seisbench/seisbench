@@ -20,6 +20,7 @@ from .file import (
 from .torch_helpers import worker_seeding
 from .trace_ops import (
     fdsn_get_bulk_safe,
+    pick_amplitude,
     rotate_stream_to_zne,
     stream_to_array,
     trace_has_spikes,
@@ -46,6 +47,7 @@ __all__ = [
     "precheck_url",
     "safe_extract_tar",
     "fdsn_get_bulk_safe",
+    "pick_amplitude",
     "rotate_stream_to_zne",
     "stream_to_array",
     "trace_has_spikes",
