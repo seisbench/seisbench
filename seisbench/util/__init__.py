@@ -5,6 +5,7 @@ from .annotations import (
     DetectionList,
     Pick,
     PickList,
+    filter_close_picks,
 )
 from .arraytools import pad_packed_sequence, torch_detrend
 from .auxiliary import in_notebook, MissingOptionalDependency
@@ -35,6 +36,7 @@ __all__ = [
     "MissingOptionalDependency",
     "Pick",
     "PickList",
+    "filter_close_picks",
     "pad_packed_sequence",
     "torch_detrend",
     "in_notebook",
