@@ -8,6 +8,7 @@ from obspy.clients.fdsn.client import FDSNException, FDSNNoDataException
 from obspy.io.mseed import ObsPyMSEEDError
 
 import seisbench
+from .annotations import Pick
 
 
 def trace_has_spikes(data, factor=25, quantile=0.975):
@@ -120,6 +121,51 @@ def waveform_id_to_network_station_location(waveform_id):
         return waveform_id
     else:
         return ".".join(parts[:-1])
+
+
+def pick_amplitude(
+    trace: obspy.Trace, pick: "Pick", window: tuple[float, float]
+) -> float:
+    """
+    Measure the maximum absolute waveform sample in a window around a pick.
+
+    Supply one component in the desired units. Apply any instrument response
+    correction, detrending and filtering beforehand. This function does not
+    change the trace or the pick. Use the waveform, not the model's probability
+    trace.
+
+    :param trace: An ObsPy trace matching the pick's network, station and
+        location. If the pick ID includes a channel it must also match.
+    :param pick: Pick with a UTC peak time.
+    :param window: Start and end offsets in seconds relative to the peak time,
+        e.g. ``(-0.1, 0.5)``. Both endpoints are included. Only samples inside
+        the window are used.
+    :return: Absolute peak amplitude in the input trace's units.
+    :raises ValueError: If the trace does not match, the window is incomplete,
+        or it contains no samples, masked samples or non-finite values.
+    """
+    if pick.trace_id not in (
+        trace.id,
+        waveform_id_to_network_station_location(trace.id),
+    ):
+        raise ValueError("Pick trace_id does not match the waveform")
+    if pick.peak_time is None:
+        raise ValueError("Pick must have a peak_time")
+
+    left, right = window
+    if not (math.isfinite(left) and math.isfinite(right) and left <= right):
+        raise ValueError("Expected a finite, ordered window")
+    start, end = pick.peak_time + left, pick.peak_time + right
+    if start < trace.stats.starttime or end > trace.stats.endtime:
+        raise ValueError("Trace does not cover the entire window")
+
+    data = trace.slice(start, end, nearest_sample=False).data
+    if not data.size or np.ma.is_masked(data) or not np.isfinite(data).all():
+        raise ValueError(
+            "Window must contain samples with no gaps or non-finite values"
+        )
+    # Convert extrema before taking the absolute value to avoid integer overflow.
+    return max(abs(float(data.min())), abs(float(data.max())))
 
 
 def fdsn_get_bulk_safe(client: FDSNClient, bulk: list[tuple]) -> obspy.Stream:
