@@ -25,6 +25,7 @@ from .equipol import EquiPol
 from .gpd import GPD
 from .lfe_detect import LFEDetect
 from .obstransformer import OBSTransformer
+from .phasehunter import PhaseHunter
 from .phasenet import PhaseNet, PhaseNetLight, VariableLengthPhaseNet
 from .pickblue import PickBlue
 from .rpnet import RPNet
@@ -69,6 +70,7 @@ __all__ = [
     "GPD",
     "LFEDetect",
     "OBSTransformer",
+    "PhaseHunter",
     "PhaseNet",
     "PhaseNetLight",
     "VariableLengthPhaseNet",
