@@ -16,6 +16,7 @@ underneath and can be used for training the models.
 
 .. admonition:: Hint
 
+    For help selecting weights for your instrument and event type, see :ref:`choosing_a_picker`.
     If you are looking to quickly apply pretrained models to your seismic data, check out the :ref:`examples`
     section for practical tutorials on using these models for phase picking, detection, and other tasks.
 
