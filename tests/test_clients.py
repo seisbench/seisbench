@@ -152,6 +152,7 @@ _RUN_INFO = {
 # MockFS: simulates pyarrow.fs.S3FileSystem
 # ---------------------------------------------------------------------------
 
+
 class _FileInfo:
     """Minimal stand-in for pyarrow.fs.FileInfo."""
 
