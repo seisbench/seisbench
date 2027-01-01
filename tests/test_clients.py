@@ -2,22 +2,20 @@
 Unit tests for seisbench.clients.PickClient.
 
 All tests use a mock S3 backend — no live network connections required.
-The tests are skipped automatically when the optional client dependencies
-(s3fs, pyarrow) are not installed.
+The tests are skipped automatically when the optional client dependency
+(pyarrow) is not installed.
 """
 from __future__ import annotations
 
 import io
 import json
 from datetime import datetime, timezone
-from unittest.mock import patch
 
 import pandas as pd
 import pytest
 from obspy import UTCDateTime
 
-# Skip the entire module if optional dependencies are absent
-pytest.importorskip("s3fs", reason="seisbench[clients] not installed")
+# Skip the entire module if optional dependency is absent
 pytest.importorskip("pyarrow", reason="seisbench[clients] not installed")
 
 from seisbench.clients import PickClient
@@ -28,7 +26,7 @@ from seisbench.clients.pick_client import (
     _filter_tid,
     _parse_url,
     _to_utc,
-    _year_months,
+    _year_range,
 )
 
 
@@ -134,68 +132,111 @@ _RUN_INFO = {
 
 
 # ---------------------------------------------------------------------------
-# MockFS: simulates s3fs.S3FileSystem
+# MockFS: simulates pyarrow.fs.S3FileSystem
 # ---------------------------------------------------------------------------
+import pyarrow.fs as pafs
+
+
+class _FileInfo:
+    """Minimal stand-in for pyarrow.fs.FileInfo."""
+    def __init__(self, path: str, is_dir: bool = False):
+        self.path = path
+        self.base_name = path.rsplit("/", 1)[-1]
+        self.type = pafs.FileType.Directory if is_dir else pafs.FileType.File
+
+
 class MockFS:
     """
-    Minimal mock of s3fs.S3FileSystem backed by an in-memory dict of
-    path → bytes.  Supports exists(), ls(), cat(), and open().
+    Minimal mock of pyarrow.fs.S3FileSystem backed by an in-memory dict of
+    path → bytes.  Implements get_file_info, open_input_file, and the
+    read_table path used by PickClient._read_parquet via monkeypatching.
     """
 
     def __init__(self, files: dict[str, bytes]):
         self._files = files
 
-    def exists(self, path: str) -> bool:
-        return path in self._files
-
-    def ls(self, prefix: str, detail: bool = False) -> list[str]:
-        """Return immediate children of *prefix* (like S3 ListObjects)."""
-        prefix = prefix.rstrip("/") + "/"
+    def get_file_info(self, path_or_selector):
+        """Handle both single path (exists check) and FileSelector (listing)."""
+        if isinstance(path_or_selector, str):
+            path = path_or_selector
+            if path in self._files:
+                return _FileInfo(path, is_dir=False)
+            # Check if it's a directory prefix
+            if any(k.startswith(path.rstrip("/") + "/") for k in self._files):
+                return _FileInfo(path, is_dir=True)
+            info = _FileInfo(path)
+            info.type = pafs.FileType.NotFound
+            return info
+        # FileSelector: list immediate children
+        selector = path_or_selector
+        base = selector.base_dir.rstrip("/") + "/"
         seen, children = set(), []
         for key in self._files:
-            if key.startswith(prefix):
-                rest = key[len(prefix):]
-                # Return first path component (file or sub-prefix)
+            if key.startswith(base):
+                rest = key[len(base):]
                 child = rest.split("/")[0]
-                full = f"{prefix.rstrip('/')}/{child}"
+                full = base.rstrip("/") + "/" + child
                 if full not in seen:
                     seen.add(full)
-                    children.append(full)
+                    is_dir = any(
+                        k.startswith(full + "/") and k != full
+                        for k in self._files
+                    )
+                    children.append(_FileInfo(full, is_dir=is_dir))
         return children
 
-    def cat(self, path: str) -> bytes:
+    def open_input_file(self, path: str):
         if path not in self._files:
             raise FileNotFoundError(path)
-        return self._files[path]
+        return io.BytesIO(self._files[path])
 
-    def open(self, path: str, mode: str = "rb"):
-        data = self.cat(path)
-        return io.BytesIO(data)
+    def _read_parquet_mock(self, path: str, filters=None) -> pd.DataFrame:
+        """Called by PickClient._read_parquet when using the mock."""
+        # Direct file
+        if path in self._files:
+            df = pd.read_parquet(io.BytesIO(self._files[path]))
+            if filters:
+                for col, op, val in filters:
+                    if col in df.columns and op == "=":
+                        df = df[df[col] == val]
+            return df
+        # Directory prefix — collect all parquet files underneath
+        prefix = path.rstrip("/") + "/"
+        dfs = []
+        for key, data in self._files.items():
+            if key.startswith(prefix) and key.endswith(".parquet"):
+                dfs.append(pd.read_parquet(io.BytesIO(data)))
+        if not dfs:
+            return pd.DataFrame()
+        df = pd.concat(dfs, ignore_index=True)
+        if filters:
+            for col, op, val in filters:
+                if col in df.columns and op == "=":
+                    df = df[df[col] == val]
+        return df
 
 
 def _build_mock_fs(
     picks_rows=None, station_rows=None, availability_rows=None, run_info=None
 ) -> MockFS:
-    """Build a MockFS with the catalog layout of quakescope-picks-2026/obs."""
+    """Build a MockFS with the compacted catalog layout (year-level picks)."""
     files = {}
-    bucket_prefix = "quakescope-picks-2026/obs"
+    bucket_prefix = "quakescope-picks-2026/_export/ncedc/obs"
 
-    # stations.parquet
     srows = station_rows if station_rows is not None else _STATION_ROWS
     files[f"{bucket_prefix}/stations.parquet"] = _make_stations_parquet(srows)
 
-    # picks for OO, 2021-01
+    # Picks at year level (compacted layout — no month subdirectory)
     prows = picks_rows if picks_rows is not None else _PICK_ROWS
-    picks_bytes = _make_picks_parquet(prows)
-    files[f"{bucket_prefix}/picks/network=OO/year=2021/month=01/shard-0001.parquet"] = picks_bytes
+    files[f"{bucket_prefix}/picks/network=OO/year=2021/part-0000.parquet"] = (
+        _make_picks_parquet(prows)
+    )
 
-    # availability
     arows = availability_rows if availability_rows is not None else _AVAILABILITY_ROWS
     files[f"{bucket_prefix}/availability/network=OO/availability.parquet"] = (
         _make_availability_parquet(arows)
     )
 
-    # run record
     rinfo = run_info if run_info is not None else _RUN_INFO
     files[f"{bucket_prefix}/runs/run-001.json"] = json.dumps(rinfo).encode()
 
@@ -206,19 +247,19 @@ def _make_client(fs: MockFS) -> PickClient:
     """
     Create a PickClient backed by *fs*, bypassing actual S3 and network checks.
     """
-    with patch("seisbench.clients.pick_client._make_fs", return_value=fs):
-        client = PickClient.__new__(PickClient)
-        client._url = "https://quakescope-picks-2026.s3.us-east-2.amazonaws.com/obs"
-        client._anon = True
-        client._bucket = "quakescope-picks-2026"
-        client._prefix = "obs"
-        client._region = "us-east-2"
-        client._endpoint = None
-        client._fs = fs
-        client._stations_cache = None
-        client._runs_cache = {}
-        # Skip network check
-        return client
+    client = PickClient.__new__(PickClient)
+    client._url = "https://quakescope-picks-2026.s3.us-east-2.amazonaws.com/_export/ncedc/obs"
+    client._anon = True
+    client._bucket = "quakescope-picks-2026"
+    client._prefix = "_export/ncedc/obs"
+    client._region = "us-east-2"
+    client._endpoint = None
+    client._fs = fs
+    client._stations_cache = None
+    client._runs_cache = {}
+    # Patch _read_parquet to use the mock filesystem
+    client._read_parquet = fs._read_parquet_mock
+    return client
 
 
 # ===========================================================================
@@ -272,15 +313,15 @@ class TestHelpers:
         t = datetime(2021, 1, 2, 10, 0, 0, tzinfo=timezone.utc)
         assert _to_utc(t) == t
 
-    def test_year_months_single(self):
+    def test_year_range_single(self):
         s = datetime(2021, 1, 15, tzinfo=timezone.utc)
-        e = datetime(2021, 1, 20, tzinfo=timezone.utc)
-        assert _year_months(s, e) == [(2021, 1)]
+        e = datetime(2021, 12, 20, tzinfo=timezone.utc)
+        assert _year_range(s, e) == [2021]
 
-    def test_year_months_multi(self):
+    def test_year_range_multi(self):
         s = datetime(2020, 11, 1, tzinfo=timezone.utc)
-        e = datetime(2021, 2, 1, tzinfo=timezone.utc)
-        assert _year_months(s, e) == [(2020, 11), (2020, 12), (2021, 1), (2021, 2)]
+        e = datetime(2022, 2, 1, tzinfo=timezone.utc)
+        assert _year_range(s, e) == [2020, 2021, 2022]
 
     def test_filter_tid_exact(self):
         df = pd.DataFrame({"tid": ["OO.AXAS1.", "OO.AXAS2.", "CI.BKS.00"]})
@@ -513,6 +554,7 @@ class TestAliases:
     def test_known_aliases_resolve(self):
         from seisbench.clients.pick_client import _KNOWN_ALIASES, _parse_url
         for url in _KNOWN_ALIASES.values():
-            bucket, _prefix, region, _endpoint = _parse_url(url)
+            bucket, prefix, region, _endpoint = _parse_url(url)
             assert bucket == "quakescope-picks-2026"
+            assert "_export/ncedc/" in prefix
             assert region == "us-east-2"
