@@ -9,4 +9,5 @@ API reference
    data/overview.rst
    util.rst
    models/overview.rst
+   clients.rst
    generate.rst
