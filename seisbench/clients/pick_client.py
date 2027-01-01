@@ -1,4 +1,5 @@
 """PickClient: query precomputed phase picks from an S3 catalog."""
+
 from __future__ import annotations
 
 import asyncio
@@ -296,7 +297,7 @@ class PickClient:
         for info in infos:
             name = info.base_name
             if name.startswith("network="):
-                nets.append(name[len("network="):])
+                nets.append(name[len("network=") :])
         return nets
 
     def _picks_year_path(self, network: str, year: int) -> str:
@@ -324,18 +325,14 @@ class PickClient:
         return df
 
     @staticmethod
-    def _filter_time(
-        df: pd.DataFrame, start: datetime, end: datetime
-    ) -> pd.DataFrame:
+    def _filter_time(df: pd.DataFrame, start: datetime, end: datetime) -> pd.DataFrame:
         if df.empty:
             return df
         s, e = pd.Timestamp(start), pd.Timestamp(end)
         return df[(df["peak"] >= s) & (df["peak"] <= e)]
 
     @staticmethod
-    def _filter_phase(
-        df: pd.DataFrame, phase: str | list[str] | None
-    ) -> pd.DataFrame:
+    def _filter_phase(df: pd.DataFrame, phase: str | list[str] | None) -> pd.DataFrame:
         if phase is None or df.empty:
             return df
         if isinstance(phase, str):

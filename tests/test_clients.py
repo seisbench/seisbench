@@ -5,6 +5,7 @@ All tests use a mock S3 backend — no live network connections required.
 The tests are skipped automatically when the optional client dependency
 (pyarrow) is not installed.
 """
+
 from __future__ import annotations
 
 import io
@@ -17,6 +18,8 @@ from obspy import UTCDateTime
 
 # Skip the entire module if optional dependency is absent
 pytest.importorskip("pyarrow", reason="seisbench[clients] not installed")
+
+import pyarrow.fs as pafs
 
 from seisbench.clients import PickClient
 from seisbench.clients.exceptions import (
@@ -116,8 +119,22 @@ _STATION_ROWS = [
 ]
 
 _AVAILABILITY_ROWS = [
-    {"tid": "OO.AXAS1.", "date": "2021-01-02", "status": "loaded", "cha": "HH", "npks": 2, "detail": None},
-    {"tid": "OO.AXAS1.", "date": "2021-01-03", "status": "no_data", "cha": None, "npks": None, "detail": None},
+    {
+        "tid": "OO.AXAS1.",
+        "date": "2021-01-02",
+        "status": "loaded",
+        "cha": "HH",
+        "npks": 2,
+        "detail": None,
+    },
+    {
+        "tid": "OO.AXAS1.",
+        "date": "2021-01-03",
+        "status": "no_data",
+        "cha": None,
+        "npks": None,
+        "detail": None,
+    },
 ]
 
 _RUN_INFO = {
@@ -134,11 +151,10 @@ _RUN_INFO = {
 # ---------------------------------------------------------------------------
 # MockFS: simulates pyarrow.fs.S3FileSystem
 # ---------------------------------------------------------------------------
-import pyarrow.fs as pafs
-
 
 class _FileInfo:
     """Minimal stand-in for pyarrow.fs.FileInfo."""
+
     def __init__(self, path: str, is_dir: bool = False):
         self.path = path
         self.base_name = path.rsplit("/", 1)[-1]
@@ -173,14 +189,13 @@ class MockFS:
         seen, children = set(), []
         for key in self._files:
             if key.startswith(base):
-                rest = key[len(base):]
+                rest = key[len(base) :]
                 child = rest.split("/")[0]
                 full = base.rstrip("/") + "/" + child
                 if full not in seen:
                     seen.add(full)
                     is_dir = any(
-                        k.startswith(full + "/") and k != full
-                        for k in self._files
+                        k.startswith(full + "/") and k != full for k in self._files
                     )
                     children.append(_FileInfo(full, is_dir=is_dir))
         return children
@@ -248,7 +263,9 @@ def _make_client(fs: MockFS) -> PickClient:
     Create a PickClient backed by *fs*, bypassing actual S3 and network checks.
     """
     client = PickClient.__new__(PickClient)
-    client._url = "https://quakescope-picks-2026.s3.us-east-2.amazonaws.com/_export/ncedc/obs"
+    client._url = (
+        "https://quakescope-picks-2026.s3.us-east-2.amazonaws.com/_export/ncedc/obs"
+    )
     client._anon = True
     client._bucket = "quakescope-picks-2026"
     client._prefix = "_export/ncedc/obs"
@@ -368,7 +385,11 @@ class TestPickClient:
 
     def test_get_picks_phase_filter(self, client):
         picks = client.get_picks(
-            "OO", "AXAS1", "", UTCDateTime("2021-01-01"), UTCDateTime("2021-01-31"),
+            "OO",
+            "AXAS1",
+            "",
+            UTCDateTime("2021-01-01"),
+            UTCDateTime("2021-01-31"),
             phase="P",
         )
         assert len(picks) == 1
@@ -376,7 +397,11 @@ class TestPickClient:
 
     def test_get_picks_phase_list(self, client):
         picks = client.get_picks(
-            "OO", "*", "", UTCDateTime("2021-01-01"), UTCDateTime("2021-01-31"),
+            "OO",
+            "*",
+            "",
+            UTCDateTime("2021-01-01"),
+            UTCDateTime("2021-01-31"),
             phase=["P"],
         )
         assert all(picks["pha"] == "P")
@@ -482,7 +507,8 @@ class TestPickClient:
 
     def test_get_picks_by_area(self, client):
         picks = client.get_picks_by_area(
-            UTCDateTime("2021-01-01"), UTCDateTime("2021-01-31"),
+            UTCDateTime("2021-01-01"),
+            UTCDateTime("2021-01-31"),
             minlatitude=45.0,
         )
         # Only AXAS1 (lat 45.9) matches; it has 2 picks
@@ -491,7 +517,8 @@ class TestPickClient:
 
     def test_get_picks_by_area_empty(self, client):
         picks = client.get_picks_by_area(
-            UTCDateTime("2021-01-01"), UTCDateTime("2021-01-31"),
+            UTCDateTime("2021-01-01"),
+            UTCDateTime("2021-01-31"),
             minlatitude=90.0,  # No stations here
         )
         assert picks.empty
@@ -541,7 +568,8 @@ class TestPickClientAsync:
     @pytest.mark.asyncio
     async def test_get_picks_by_area_async(self, client):
         picks = await client.get_picks_by_area_async(
-            UTCDateTime("2021-01-01"), UTCDateTime("2021-01-31"),
+            UTCDateTime("2021-01-01"),
+            UTCDateTime("2021-01-31"),
             minlatitude=45.0,
         )
         assert len(picks) == 2
@@ -553,6 +581,7 @@ class TestPickClientAsync:
 class TestAliases:
     def test_known_aliases_resolve(self):
         from seisbench.clients.pick_client import _KNOWN_ALIASES, _parse_url
+
         for url in _KNOWN_ALIASES.values():
             bucket, prefix, region, _endpoint = _parse_url(url)
             assert bucket == "quakescope-picks-2026"
